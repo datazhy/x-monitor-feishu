@@ -251,7 +251,23 @@ def get_rules() -> list[sqlite3.Row]:
 
 
 def upsert_handle(handle: str, user_id: str | None, display_name: str | None) -> None:
+    # 账号唯一标识是 X 的数字 user_id，不是 handle：handle 会改名，且主键大小写敏感
+    # （sync 写小写、userids/改名检查写 X 原始大小写）。两者都会给同一个博主插出多行，
+    # backfill 按行逐个拉推文，重复行就是重复计费。
+    handle = handle.strip().lstrip("@").lower()
+    user_id = (user_id or "").strip() or None
     with tx() as conn:
+        if user_id:
+            # 认 user_id 不认 handle：博主改名时改写原行，而不是新插一行
+            cur = conn.execute(
+                """UPDATE handles SET handle=?,
+                     display_name=COALESCE(?, display_name),
+                     last_checked_at=?
+                   WHERE user_id=?""",
+                (handle, display_name, now_iso(), user_id),
+            )
+            if cur.rowcount:
+                return
         conn.execute(
             """INSERT INTO handles(handle, user_id, display_name, last_checked_at, active)
                VALUES (?,?,?,?,1)

@@ -85,6 +85,10 @@ CREATE TABLE IF NOT EXISTS handles (
     active          INTEGER DEFAULT 1
 );
 
+-- 一个博主一行：user_id 是 X 的账号唯一标识，handle 改名或大小写不同都不该新增行
+CREATE UNIQUE INDEX IF NOT EXISTS idx_handles_user_id
+    ON handles(user_id) WHERE user_id IS NOT NULL AND user_id != '';
+
 -- 每日成本/用量快照
 CREATE TABLE IF NOT EXISTS cost_snapshots (
     day             TEXT PRIMARY KEY,            -- YYYY-MM-DD
