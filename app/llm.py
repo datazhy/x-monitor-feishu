@@ -107,8 +107,9 @@ def deepseek_json(system: str, user: str, max_tokens: int = 8000) -> str:
 
 
 # ---- 早报写作 ----
-def report_json(system: str, user: str, max_completion_tokens: int = 8000) -> str:
+def report_json(system: str, user: str, max_completion_tokens: int = 8000,
+                timeout: float = 180.0) -> str:
     s = get_settings()
     cfg = _resolve(s.report_provider, s.report_model)
     cfg["no_thinking"] = False  # 早报是高认知任务，保留思考能力
-    return _call(cfg, system, user, max_completion_tokens, json_mode=True)
+    return _call(cfg, system, user, max_completion_tokens, json_mode=True, timeout=timeout)

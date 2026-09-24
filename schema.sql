@@ -115,6 +115,14 @@ CREATE TABLE IF NOT EXISTS daily_reports (
     created_at      TEXT NOT NULL
 );
 
+-- 上周信号周报：每周成稿存档（幂等 / 回看 / 下一期对比的基线）
+CREATE TABLE IF NOT EXISTS weekly_reports (
+    week_start      TEXT PRIMARY KEY,            -- 北京日期 YYYY-MM-DD（周一）
+    week_end        TEXT NOT NULL,               -- 北京日期 YYYY-MM-DD（周日）
+    report_json     TEXT,
+    created_at      TEXT NOT NULL
+);
+
 -- LLM 实际 token 用量（成本核算）：按北京日期 + 模型聚合
 CREATE TABLE IF NOT EXISTS llm_usage (
     day                 TEXT NOT NULL,           -- 北京日期 YYYY-MM-DD

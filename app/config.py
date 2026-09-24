@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     # 早报触发时间（北京时区小时；北京 9:00）
     report_hour_beijing: int = 9
 
+    # ---- 上周信号 周报 ----
+    # 每周一推送，覆盖上周一 00:00 至周日 23:59（北京时间）；写作沿用 report_provider/report_model
+    weekly_report_enabled: bool = True
+    # 推送时间（北京时间，默认周一 08:30，与 08:00 的早报错开）
+    weekly_report_hour_beijing: int = 8
+    weekly_report_minute: int = 30
+    # 进入周报写作的重点推文上限（一周约 300-400 条原创）
+    weekly_select_max: int = 120
+
     # ---- 成本核算 ----
     # 覆盖模型单价（$/1M tokens）JSON：{"gpt-5.4":[in,out],"deepseek-v4-flash":[in,out]}
     llm_prices: str = ""

@@ -378,6 +378,41 @@ def save_daily_report(day: str, report_json: str) -> None:
         )
 
 
+def save_weekly_report(week_start: str, week_end: str, report_json: str) -> None:
+    with tx() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO weekly_reports(week_start, week_end, report_json, created_at) "
+            "VALUES (?,?,?,?)",
+            (week_start, week_end, report_json, now_iso()),
+        )
+
+
+def get_weekly_report(week_start: str) -> Optional[sqlite3.Row]:
+    return get_conn().execute(
+        "SELECT * FROM weekly_reports WHERE week_start=?", (week_start,)
+    ).fetchone()
+
+
+def weekly_reports_before(week_start: str, limit: int) -> list[sqlite3.Row]:
+    """week_start 之前的若干期周报，新的在前（算环比与「连续 N 周」用）。"""
+    return get_conn().execute(
+        "SELECT * FROM weekly_reports WHERE week_start < ? ORDER BY week_start DESC LIMIT ?",
+        (week_start, limit),
+    ).fetchall()
+
+
+def authors_seen_before(received_before_iso: str) -> set[str]:
+    """在某个时刻之前已经有推文入库的博主。
+
+    区分「前一周 0 条」是真沉默还是刚加入监控：后者没有可比的基线。
+    用 received_at（ISO8601 UTC）比较 —— created_at 是 Twitter 原始格式，不能按字符串比。
+    """
+    rows = get_conn().execute(
+        "SELECT DISTINCT author_handle FROM tweets WHERE received_at < ?", (received_before_iso,)
+    ).fetchall()
+    return {r["author_handle"] for r in rows}
+
+
 def last_event(kind: str) -> Optional[sqlite3.Row]:
     return get_conn().execute(
         "SELECT * FROM ops_events WHERE kind=? ORDER BY created_at DESC LIMIT 1", (kind,)

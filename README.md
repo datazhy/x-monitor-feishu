@@ -2,7 +2,7 @@
 
 ![License](https://img.shields.io/badge/license-MIT-green) ![Python](https://img.shields.io/badge/python-3.12-blue) ![Deploy](https://img.shields.io/badge/deploy-Docker-2496ED) ![Cost](https://img.shields.io/badge/成本-~$2%2F月-brightgreen)
 
-监控一批 X（Twitter）博主的**原创**推文，自动**翻译成中文 + AI 分析**后推送到飞书群；每天早上生成一份 AI 提炼的「**昨日信号**」情报早报。低成本、可自托管、一条命令部署。
+监控一批 X（Twitter）博主的**原创**推文，自动**翻译成中文 + AI 分析**后推送到飞书群；每天早上生成一份 AI 提炼的「**昨日信号**」情报早报，每周一再出一份「**上周信号**」周报。低成本、可自托管、一条命令部署。
 
 > 实测运行成本约 **$2/月**（TwitterAPI + DeepSeek；飞书机器人、DNS、证书均免费）。
 
@@ -47,6 +47,9 @@ FastAPI 接收端 ──► SQLite（tweet_id 去重 + delivery 幂等）
               全量去噪/分类/聚合（deepseek-v4-flash，便宜）
             → Python 算硬指标（热度/趋势/连续/异常/提及股票）
             → 写作（deepseek-v4-pro）→ 飞书交互卡片
+        │
+        └─► 每周一北京 08:30 周报：同一套分类 → 主题归并（跨批、跨周统一口径）
+            → Python 算股票榜 / 主题热度 / 博主活跃度（均对比前一周）→ 写作 → 飞书交互卡片
 ```
 
 **设计要点**：贵的模型只看筛选后的重点，便宜的模型处理全量，确定性数字一律由 Python 算（不让模型编数字）。
@@ -69,6 +72,14 @@ FastAPI 接收端 ──► SQLite（tweet_id 去重 + delivery 幂等）
 - **连续信号**：跨天趋势记忆，识别「某主题已连续 N 天出现」
 - **异常信号**：某博主发推量突增、某主题被多人同时提及
 - 你可能错过了、已折叠噪音统计
+
+**每周周报「上周信号」**
+- 每周一北京 08:30 推送，覆盖上周一 00:00 至周日 23:59（北京时间）
+- **📈 股票提及榜**：先按「几位博主在谈」、再按「提到它的推文条数」排（一人刷屏不会顶上榜首），附前一周对比
+- 一周主线、五件大事（附原推链接）、**主题热度**（前一周对比 + 连续 N 周）
+- **共识与分歧**（点名博主）、**接下来关注**（只写推文里明确提到的事件）、你可能错过了
+- **博主活跃度**：最活跃的几位与前一周对比，前一周发过、上周一条没发的单独列出
+- 数字全部由 Python 算、写作模型改不了；存档在 `weekly_reports`，同一周重复触发不会重复推送
 
 **可靠性与运维**
 - tweet_id 唯一索引去重 + delivery 幂等，重启不重复推送
@@ -163,6 +174,8 @@ Caddy 通过 Cloudflare DNS-01 自动签发/续期证书，监听独立端口（
 | `REPORT_PROVIDER` / `REPORT_MODEL` | 早报写作（默认 `deepseek` / `deepseek-v4-pro`）|
 | `AI_SUMMARY_MIN_CHARS` | 触发 AI 分析的正文字符阈值（默认 300，调大更省）|
 | `REPORT_HOUR_BEIJING` | 早报生成时间（北京时区整点，默认 9）|
+| `WEEKLY_REPORT_ENABLED` | 周报开关（默认 `true`；写作沿用 `REPORT_PROVIDER` / `REPORT_MODEL`）|
+| `WEEKLY_REPORT_HOUR_BEIJING` / `WEEKLY_REPORT_MINUTE` | 周报推送时间（每周一北京时间，默认 8 / 30）|
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | 可选：把任一 `*_PROVIDER` 改成 `openai` 才需要 |
 
 规则配置见 [config/rules.example.yml](config/rules.example.yml)：每规则可设 `interval_seconds` 和 `exclude`（`retweet`/`reply`/`quote` 子集）。
@@ -198,6 +211,7 @@ TwitterAPI.io **按量计费，且规则「检查」本身也扣费**（实测�
 |---|---|---|
 | 推送 worker | 每 15 秒 | 消费推送队列、退避重试 |
 | 昨日信号早报 | 每天北京 09:00 | 生成并推送早报卡片（`REPORT_HOUR_BEIJING` 可改）|
+| 上周信号周报 | 每周一北京 08:30 | 生成并推送上周的周报卡片（已生成过则跳过）|
 | 成本报告 | 每月 1/8/15/22/29 号 | 推送告警群 |
 | 心跳体检 | 每天 | 规则/key/余额/webhook/推送状态，异常告警 |
 | 去重账本裁剪 | 每天 04:50 UTC | tweets 表保留最近 `PUSHED_RETENTION` 条 |
@@ -216,6 +230,7 @@ $DC exec -T app python -m scripts.manage_rules build        # 预览规则文本
 $DC exec -T app python -m scripts.manage_rules sync         # 同步 + 激活规则（含跨规则重复 handle 检测）
 $DC exec -T app python -m scripts.manage_rules list         # 列出远端规则
 $DC exec -T app python -m scripts.run_report [YYYY-MM-DD]   # 手动生成早报
+$DC exec -T app python -m scripts.run_weekly_report [YYYY-MM-DD] [--no-push|--force|--resend|--card]  # 周报（该周任一天）
 $DC exec -T app python -m scripts.enrich_backfill [N]       # 回填历史推文的中文/AI分析
 $DC exec -T app python -m scripts.send_test                 # 飞书测试消息
 $DC logs -f app                                             # 实时日志
@@ -234,6 +249,7 @@ app/
   llm.py           LLM 客户端（每类任务可独立选 provider）
   textutils.py     中英文判定、去裸链、北京时间换算
   report.py        「昨日信号」早报管线（含提及股票提取）
+  weekly.py        「上周信号」周报管线（复用早报分类器）
   cost.py          成本核算 + 周期成本报告
   twitterapi.py    TwitterAPI.io 客户端（规则管理、余额、补漏）
   push_worker.py   后台推送 worker（退避重试）
@@ -242,13 +258,13 @@ app/
 config/rules.example.yml   规则配置模板（复制为 rules.yml）
 deploy/install.sh          一键部署脚本
 deploy/cloudflare/         Docker Compose + Caddy(Cloudflare DNS-01)  ← 推荐部署方式
-scripts/                   init_db / send_test / manage_rules / run_report / enrich_backfill
+scripts/                   init_db / send_test / manage_rules / run_report / run_weekly_report / enrich_backfill
 schema.sql                 SQLite 表结构
 ```
 
 ## 数据表
 
-`tweets` · `push_jobs` · `dead_letters` · `webhook_deliveries` · `author_state`(last_tweet_id) · `rules` · `handles` · `daily_topics`(趋势记忆) · `daily_reports`(早报存档) · `llm_usage`(token 用量) · `cost_snapshots` · `ops_events`
+`tweets` · `push_jobs` · `dead_letters` · `webhook_deliveries` · `author_state`(last_tweet_id) · `rules` · `handles` · `daily_topics`(趋势记忆) · `daily_reports`(早报存档) · `weekly_reports`(周报存档) · `llm_usage`(token 用量) · `cost_snapshots` · `ops_events`
 
 ---
 

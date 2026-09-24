@@ -11,7 +11,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from . import cost, db, push_worker, report, tasks
+from . import cost, db, push_worker, report, tasks, weekly
 from .config import get_settings
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,11 @@ def _backfill_hours(times_per_day: int) -> str:
     times_per_day = max(1, min(times_per_day, 24))
     step = 24 // times_per_day
     return ",".join(str((i * step) % 24) for i in range(times_per_day))
+
+
+def _monday_beijing_in_utc(hour_bj: int) -> tuple[str, int]:
+    """北京时间周一 hour_bj 点 → 调度器（UTC）的 (星期, 小时)。早于 8 点落在 UTC 周日。"""
+    return ("mon", hour_bj - 8) if hour_bj >= 8 else ("sun", hour_bj + 16)
 
 
 def start_scheduler() -> BackgroundScheduler:
@@ -88,6 +93,16 @@ def start_scheduler() -> BackgroundScheduler:
             report.generate_and_send,
             CronTrigger(hour=report_utc_hour, minute=0),
             id="daily_report",
+            max_instances=1,
+        )
+
+    # 上周信号周报：每周一北京 8:30（= UTC 周一 0:30），覆盖上周一至周日
+    if s.weekly_report_enabled:
+        dow, utc_hour = _monday_beijing_in_utc(s.weekly_report_hour_beijing)
+        sched.add_job(
+            weekly.generate_and_send,
+            CronTrigger(day_of_week=dow, hour=utc_hour, minute=s.weekly_report_minute),
+            id="weekly_report",
             max_instances=1,
         )
 
