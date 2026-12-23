@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     # TwitterAPI.io
     twitterapi_base_url: str = "https://api.twitterapi.io"
     twitterapi_key: str = ""
+    sorsa_backfill_key: str = ""
     rule_interval_seconds: int = 600
 
     # Feishu

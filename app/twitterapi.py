@@ -29,6 +29,7 @@ class TwitterAPIClient:
         s = get_settings()
         self.base = s.twitterapi_base_url.rstrip("/")
         self.key = s.twitterapi_key
+        self._backfill_key = s.sorsa_backfill_key.strip()
         self._client = httpx.Client(
             base_url=self.base,
             headers={"X-API-Key": self.key},
@@ -105,6 +106,29 @@ class TwitterAPIClient:
 
     def last_tweets(self, handle: str, count: int = 20) -> list[dict]:
         try:
+            if self._backfill_key:
+                # 使用独立请求，避免把原客户端的 X-API-Key 发给另一个服务。
+                r = httpx.post(
+                    "https://api.sorsa.io/v3/user-tweets",
+                    headers={"ApiKey": self._backfill_key},
+                    json={"username": handle.lstrip("@"), "type": "posts", "with_replies": True},
+                    timeout=30.0,
+                )
+                r.raise_for_status()
+                rows = r.json()["tweets"] or []
+                return [
+                    {
+                        **t,
+                        "author_name": (t.get("user") or {}).get("display_name"),
+                        "is_quote": bool(t.get("is_quote_status") or t.get("quoted_status")),
+                        "is_retweet": bool(t.get("retweeted_status")),
+                        "media": [
+                            e for e in t.get("entities") or []
+                            if e.get("type") in ("photo", "video", "animated_gif")
+                        ],
+                    }
+                    for t in rows[:count] if isinstance(t, dict) and t.get("id")
+                ]
             data = self._get(EP_USER_LAST_TWEETS, params={"userName": handle, "count": count})
             inner = data.get("data") or data
             tweets = inner.get("tweets") if isinstance(inner, dict) else inner
