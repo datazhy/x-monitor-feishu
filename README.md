@@ -163,6 +163,7 @@ Caddy 通过 Cloudflare DNS-01 自动签发/续期证书，监听独立端口（
 | `DOMAIN` / `WEBHOOK_PORT` | webhook 域名与端口（默认 8443）|
 | `CF_API_TOKEN` / `ACME_EMAIL` | Cloudflare DNS-01 自动签证书 |
 | `TWITTERAPI_KEY` | TwitterAPI.io key |
+| `SORSA_BACKFILL_KEY` | 可选，独立的 Sorsa 密钥，仅用于定时补漏 |
 | `RULE_INTERVAL_SECONDS` | 全局默认检查间隔（也可在 rules.yml 按规则覆盖）|
 | `FEISHU_WEBHOOK_URL` / `FEISHU_SECRET` | 主群机器人（推文）|
 | `FEISHU_ALERT_WEBHOOK_URL` / `FEISHU_ALERT_SECRET` | 告警群（心跳/成本/失败）|
@@ -216,7 +217,7 @@ TwitterAPI.io **按量计费，且规则「检查」本身也扣费**（实测�
 | 心跳体检 | 每天 | 规则/key/余额/webhook/推送状态，异常告警 |
 | 去重账本裁剪 | 每天 04:50 UTC | tweets 表保留最近 `PUSHED_RETENTION` 条 |
 | handle 改名检测 | 每月 1 号 | user_id 变化告警 |
-| 补漏 | 默认关闭 | `BACKFILL_TIMES_PER_DAY=0`；webhook 已足够可靠 |
+| 补漏 | 由 `BACKFILL_TIMES_PER_DAY` 控制，设为 0 关闭 | 设置 `SORSA_BACKFILL_KEY` 后，每轮向 Sorsa 发送每个活跃账号的用户名，各请求一次，最多读取最近 20 条（含回复和转推），按现有 tweet_id 去重。调用可能产生费用，不计入 TwitterAPI.io 余额。不会恢复实时 webhook、规则管理或账户查询。 |
 
 > ⚠️ 必须**单进程**（`uvicorn --workers 1`）。内嵌调度器多进程会重复执行定时任务。
 
